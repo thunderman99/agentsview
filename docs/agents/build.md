@@ -47,10 +47,6 @@ scheduled checks, and desktop builds. Select labels from
 [GitHub's supported runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
 Keep the explicit architecture labels for Linux ARM64 and macOS desktop builds.
 
-The exceptions are the seconds-long `CI gate`, `changes`, and
-`Sibling pins on main` jobs. They run on the Namespace profile
-`namespace-profile-linux-1cpu` so they do not wait in the GitHub-hosted queue.
-
 Use the local `go-cache-restore` and `go-cache-save` actions for Go caches and
 disable the built-in cache in `actions/setup-go`. Use npm caching in
 `actions/setup-node`. Set `cache-dependency-path` to the lockfiles for the
