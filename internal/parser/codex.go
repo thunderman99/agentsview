@@ -121,6 +121,7 @@ type codexSessionBuilder struct {
 // chronological meaning.
 type codexForkGate struct {
 	active          bool
+	seenTurn        bool
 	parentSessionID string
 	parentResolved  bool
 	// lineagePositive marks an explicit replay-prefix signal seen in the
@@ -213,9 +214,15 @@ func (g *codexForkGate) suppresses(
 	if !g.active {
 		return false
 	}
+	// Before any turn context, parent turn membership cannot establish whether
+	// a response belongs to the parent. Keep it, including tool evidence.
+	if !g.seenTurn && lineType == codexTypeResponseItem {
+		return false
+	}
 	if lineType != codexTypeTurnContext {
 		return true
 	}
+	g.seenTurn = true
 	tid := payload.Get("turn_id").Str
 	if _, replayed := parentTurnIDs[tid]; replayed {
 		return true

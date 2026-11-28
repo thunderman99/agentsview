@@ -2709,7 +2709,7 @@ archive directly. See [daemon-backed reads](/docs/mcp/#daemon-backed-reads)
 for when it rediscovers the daemon.
 
 Pass `--profile memory` when you want the client to see only the
-`get_memory_status`, `search_content`, `get_messages`, and
+`get_memory_status`, `search_content`, `get_messages`, `get_tool_evidence`, and
 `get_compaction_summaries` conversation-memory tools. `get_memory_status`
 reports archive, lexical, semantic, vector coverage, and source-telemetry
 readiness without running a search probe. The default `full` profile keeps the

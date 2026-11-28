@@ -62,14 +62,16 @@ func TestCodexForkArchivedIdlessAfterChildBoundary(t *testing.T) {
 	}
 }
 
-// A replayed user record before any turn_context must be removed when the
-// parent is recovered, including from the persisted session preview.
-func TestCodexForkArchivedPreTurnReplayRecovery(t *testing.T) {
+// Resolving the parent keeps pre-turn evidence and the session preview,
+// even when the same response appears in the parent transcript.
+func TestCodexForkArchivedPreTurnEvidenceSurvivesParentRecovery(t *testing.T) {
 	for _, stage := range []int64{1, 1 << 30} {
 		for _, parentIdless := range []bool{false, true} {
 			t.Run(fmt.Sprintf("stage=%d/parentIdless=%v", stage, parentIdless), func(t *testing.T) {
 				e, d, cp, pp, meta := forkReviewEngine(t, stage, parser.AgentCodex)
 				body := meta + testjsonl.JoinJSONL(
+					testjsonl.CodexMsgJSON("assistant", "pre-turn replay answer", forkReviewTime),
+					testjsonl.CodexTokenCountJSON(forkReviewTime, 100, 40, 0),
 					testjsonl.CodexMsgJSON("user", "pre-turn replay question", forkReviewTime),
 					testjsonl.CodexTurnContextWithIDJSON("gpt-5", "parent-turn", forkReviewTime),
 					testjsonl.CodexMsgJSON("user", "named parent replay question", forkReviewTime),
@@ -78,7 +80,7 @@ func TestCodexForkArchivedPreTurnReplayRecovery(t *testing.T) {
 				)
 				require.NoError(t, os.WriteFile(cp, []byte(body), 0o600))
 				require.Equal(t, 1, e.SyncAll(t.Context(), nil).Deferred)
-				require.Equal(t, []string{"pre-turn replay question", "named parent replay question", "genuine child question"}, messageContents(t, d, "codex:"+forkReviewChild))
+				require.Equal(t, []string{"pre-turn replay answer", "pre-turn replay question", "named parent replay question", "genuine child question"}, messageContents(t, d, "codex:"+forkReviewChild))
 				parentBody := testjsonl.JoinJSONL(
 					testjsonl.CodexSessionMetaJSON(forkReviewParent, "/work/project", "user", forkReviewTime),
 					testjsonl.CodexMsgJSON("user", "pre-turn replay question", forkReviewTime),
@@ -94,9 +96,13 @@ func TestCodexForkArchivedPreTurnReplayRecovery(t *testing.T) {
 				sess, err := d.GetSession(t.Context(), "codex:"+forkReviewChild)
 				require.NoError(t, err)
 				require.NotNil(t, sess)
-				t.Logf("RECOVERED_TRANSCRIPT: %q; PREVIEW: %v", got, *sess.FirstMessage)
-				assert.Equal(t, []string{"genuine child question"}, got)
-				assert.Equal(t, "genuine child question", *sess.FirstMessage)
+				assert.Equal(t, []string{"pre-turn replay answer", "pre-turn replay question", "genuine child question"}, got)
+				require.NotNil(t, sess.FirstMessage)
+				assert.Equal(t, "pre-turn replay question", *sess.FirstMessage)
+				usage, err := d.GetSessionUsage(t.Context(), "codex:"+forkReviewChild, true)
+				require.NoError(t, err)
+				require.NotNil(t, usage)
+				assert.Zero(t, usage.TotalOutputTokens)
 			})
 		}
 	}
@@ -137,9 +143,14 @@ func TestCodexForkReplayCannotClaimIdlessChild(t *testing.T) {
 							assert.Zero(t, usage.TotalOutputTokens, "usage remains withheld while ownership is unresolved")
 						}
 						require.NoError(t, os.WriteFile(pp, []byte(testjsonl.JoinJSONL(testjsonl.CodexSessionMetaJSON(forkReviewParent, "/work/project", "user", forkReviewTime))+replay), 0o600))
+						wantContents := []string{"same answer"}
+						if !parentIdless {
+							// The archived pre-turn occurrence is evidence even after shortening.
+							wantContents = append(wantContents, "same answer")
+						}
 						for range 2 {
 							require.NoError(t, e.TrySyncSessionWithSubagentsContext(t.Context(), id))
-							assert.Equal(t, []string{"same answer"}, messageContents(t, d, id), "only the genuine child occurrence remains")
+							assert.Equal(t, wantContents, messageContents(t, d, id))
 							usage, err := d.GetSessionUsage(t.Context(), id, true)
 							require.NoError(t, err)
 							require.NotNil(t, usage)

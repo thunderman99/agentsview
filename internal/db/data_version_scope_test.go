@@ -24,6 +24,25 @@ func TestScopedDataVersionProviders(t *testing.T) {
 	)
 }
 
+func TestMaintainedForkEvidenceUpgradeScope(t *testing.T) {
+	d := testDB(t)
+	for _, agent := range []parser.AgentType{parser.AgentCodex, parser.AgentVSCodeCopilot, parser.AgentPositron, parser.AgentWindsurf} {
+		id := string(agent)
+		insertSession(t, d, id, "project", func(s *Session) { s.Agent = id })
+		require.NoError(t, d.SetSessionDataVersion(t.Context(), id, 154))
+	}
+	require.NoError(t, d.Update(t.Context(), func(tx *sql.Tx) error {
+		if err := writeUserVersion(t.Context(), tx, 154); err != nil {
+			return err
+		}
+		return advanceDataVersion(t.Context(), tx, 193)
+	}))
+	assert.Equal(t, 154, d.GetSessionDataVersion(t.Context(), string(parser.AgentCodex)))
+	assert.Equal(t, 154, d.GetSessionDataVersion(t.Context(), string(parser.AgentVSCodeCopilot)))
+	assert.Equal(t, 154, d.GetSessionDataVersion(t.Context(), string(parser.AgentPositron)))
+	assert.Equal(t, 193, d.GetSessionDataVersion(t.Context(), string(parser.AgentWindsurf)))
+}
+
 func TestAntigravityCLIPromptEnvelopeUpgradeScopes(t *testing.T) {
 	assert.Equal(t, []parser.AgentType{parser.AgentAntigravityCLI},
 		ScopedDataVersionProviders(158, 160))

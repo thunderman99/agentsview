@@ -36,7 +36,8 @@ func prepareCodexForkContexts(state *db.CodexForkState, source []string) ([]int,
 			return !child[index], true
 		}
 		if !origin.InTurn {
-			return true, true
+			// The source contains this evidence before any turn can establish replay.
+			return false, true
 		}
 		// A named turn identifies legacy source evidence. An idless turn alone
 		// cannot prove which side of a missing message-free boundary it was on.

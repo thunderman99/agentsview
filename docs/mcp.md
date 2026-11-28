@@ -90,10 +90,11 @@ client sees these tools:
 | `search_sessions`             | Full-text search across recorded sessions                                                                 |
 | `list_sessions`               | List recent or filtered sessions                                                                          |
 | `get_session_overview`        | Fetch metadata and a compact message preview                                                              |
+| `get_tool_evidence`           | Read bounded, redacted tool inputs and results for a message                                              |
 | `get_compaction_summaries`    | Read compaction summaries for one or more sessions                                                        |
 | `get_messages`                | Read paginated message bodies from one session                                                            |
 | `get_memory_status`           | Report archive, lexical, semantic, and source readiness                                                   |
-| `search_content`              | Substring, regex, terms, semantic, or hybrid search over session text                                     |
+| `search_content`              | Substring, regex, FTS, terms, semantic, or hybrid search over session text                                     |
 | `get_usage_summary`           | Aggregate token and cost usage                                                                            |
 | `get_session_usage`           | Show one session's tokens and cost by model and by request                                                |
 | `list_recall`                 | List Recall entries, optionally changed or created since a time, when the backend supports Recall queries |
@@ -139,8 +140,8 @@ pull request links, and parent session. For details, see
 [pull request links](/docs/session-api/#pull-request-links).
 Connection instructions use the `pr` filter before `search_content` finds references in tool results.
 
-With Docbank and every optional tool enabled, the full tool list is about 96 KB.
-`TestNewServer_CatalogFitsBudget` fails if it grows past 97 KB.
+With Docbank and every optional tool enabled, the full tool list is about 99 KB.
+`TestNewServer_CatalogFitsBudget` fails if it grows past 100 KB.
 
 ### Focused memory profile
 
@@ -159,8 +160,9 @@ focused profile instead:
 ```
 
 This profile exposes only `get_memory_status`, `search_content`,
-`get_messages`, and `get_compaction_summaries`. `get_memory_status` reports the
-authenticated archive backend, read-only mode, server version, lexical
+`get_messages`, `get_tool_evidence`, and `get_compaction_summaries`.
+`get_memory_status` reports the authenticated archive backend, read-only mode,
+server version, lexical
 availability, semantic generation coverage, and whether per-source freshness
 telemetry is available. Its `ready`, `partial`, `unavailable`, or `unknown`
 states come from the same provider that populates the compact `coverage` object
@@ -170,8 +172,8 @@ and backend selection as the full profile over both stdio and StreamableHTTP.
 If you omit `--profile` or pass `--profile full`, you get the complete tool
 list above.
 
-The memory profile's tool list is about 23 KB, and the same test holds it under
-24 KB.
+The memory profile's tool list is about 26 KB, and the same test holds it under
+27 KB.
 
 ### Choose an installation route
 
@@ -309,9 +311,10 @@ word count too). A single word, a fully quoted pattern, or a search that omits
 the `messages` source matches exact text only, and a quoted phrase inside a
 longer query requires those words together in order.
 
-`search_content` supports five values for `mode`: `substring` (the default),
-`regex`, `terms`, `semantic`, and `hybrid`. `terms` splits `pattern` on
-whitespace and requires every literal term to appear within one exchange (a
+`search_content` accepts `substring` (also the default when empty),
+`regex`, `fts`, `terms`, `semantic`, and `hybrid` as `mode` values. `terms`
+splits `pattern` on whitespace and requires every literal term to appear
+within one exchange (a
 user message and its following assistant run on the same main or sidechain
 branch), even if terms appear on opposite sides of the exchange. Assistant
 messages before a session's first user message belong to no exchange and never
@@ -394,11 +397,23 @@ Pass a match's revision as `expected_revision` to `get_messages`. If the
 transcript changed in the meantime, `get_messages` returns `source_changed`, so
 repeat the search and use the updated citation.
 
+For tool matches, pass the full `session_id`, match `ordinal`, and
+`transcript_revision` as `expected_revision` to `get_tool_evidence`.
+The bounded call listing returns `call_index` and `event_count`. Select a call
+and set `kind` to `input` or `result` to read redacted text. Results default to
+the stored display summary. Use `event_index` to read an individual event.
+Continue with `next_cursor` as `cursor` and the same session, ordinal, call,
+kind, and event selection. The cursor binds to the archive source and transcript
+revision. If either changes, repeat the search. Results report `available`
+(including empty text), `unknown` (text unavailable), or `missing` (no result
+evidence). The tool requires a backend that supplies revision and source bindings.
+
 `get_messages` also returns the revision observed for its page. If a message is
 longer than `max_chars_per_message`, the response includes a `body_cursor`;
-keep calling `get_messages` with that cursor until the message finishes before
-following `next_from`. That opaque cursor is bound to the archive instance,
-session, revision, message ordinal, and next content offset, so it cannot
+send the same `session_id` and `body_cursor` before following `next_from`. You may
+keep `expected_revision` and `max_chars_per_message`. Omit `from`, `direction`,
+`limit`, `around`, `before`, `after`, and `roles`. The cursor binds to the archive
+instance, session, revision, message ordinal, and next content offset, so it cannot
 silently continue against replaced transcript content, and it stops working if
 the archive server restarts. If a continuation fails with `source_changed` or
 `invalid body_cursor`, start a fresh `get_messages` call. Because role and

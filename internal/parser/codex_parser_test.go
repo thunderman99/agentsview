@@ -1995,6 +1995,54 @@ func TestParseCodexSession_ForkedSessionSkipsReplayedHistory(t *testing.T) {
 		return sess, msgs
 	}
 
+	for _, role := range []string{"assistant", "user"} {
+		t.Run("pre-turn "+role+" message is retained", func(t *testing.T) {
+			content := testjsonl.JoinJSONL(
+				testjsonl.CodexForkedSessionMetaJSON(forkID, parentID, "/tmp", "user", tsEarly),
+				testjsonl.CodexMsgJSON(role, "pre-turn message", tsEarly),
+				testjsonl.CodexTurnContextWithIDJSON("gpt-5.5", genuineTurnID, tsEarlyS1),
+				testjsonl.CodexMsgJSON("user", "child prompt", tsEarlyS1),
+			)
+			sess, msgs := parse(t, content)
+			assert.Equal(t, "codex:"+forkID, sess.ID)
+			require.Len(t, msgs, 2)
+			assert.Equal(t, "pre-turn message", msgs[0].Content)
+			assert.Equal(t, "child prompt", msgs[1].Content)
+		})
+	}
+
+	t.Run("pre-turn dialogue and tool evidence are retained", func(t *testing.T) {
+		content := testjsonl.JoinJSONL(
+			testjsonl.CodexForkedSessionMetaJSON(forkID, parentID, "/tmp", "user", tsEarly),
+			testjsonl.CodexMsgJSON("assistant", "pre-turn answer", tsEarly),
+			testjsonl.CodexMsgJSON("user", "pre-turn goal", tsEarly),
+			testjsonl.CodexFunctionCallWithCallIDJSON("shell_command", "pre-call", `{"command":"check"}`, tsEarly),
+			testjsonl.CodexFunctionCallOutputJSON("pre-call", "pre-turn result", tsEarly),
+			testjsonl.CodexTokenCountJSON(tsEarly, 50_000, 9_000, 0),
+			testjsonl.CodexTurnContextWithIDJSON("gpt-5.4", parentTurnID, tsEarly),
+			testjsonl.CodexMsgJSON("user", "replayed parent prompt", tsEarly),
+			testjsonl.CodexTurnContextWithIDJSON("gpt-5.5", genuineTurnID, tsEarlyS1),
+			testjsonl.CodexMsgJSON("user", "child prompt", tsEarlyS1),
+		)
+		sess, msgs := parse(t, content)
+		assert.Equal(t, "codex:"+forkID, sess.ID)
+		assert.Equal(t, 0, sess.TotalOutputTokens)
+		var contents []string
+		var calls []ParsedToolCall
+		for _, msg := range msgs {
+			contents = append(contents, msg.Content)
+			calls = append(calls, msg.ToolCalls...)
+		}
+		assert.Contains(t, contents, "pre-turn answer")
+		assert.Contains(t, contents, "pre-turn goal")
+		assert.Contains(t, contents, "child prompt")
+		assert.NotContains(t, contents, "replayed parent prompt")
+		require.Len(t, calls, 1)
+		assert.Equal(t, "pre-call", calls[0].ToolUseID)
+		require.Len(t, calls[0].ResultEvents, 1)
+		assert.Contains(t, calls[0].ResultEvents[0].Content, "pre-turn result")
+	})
+
 	t.Run("replayed history is dropped, genuine turns kept", func(t *testing.T) {
 		content := testjsonl.JoinJSONL(
 			testjsonl.CodexForkedSessionMetaJSON(forkID, parentID, "/tmp", "user", tsEarly),
@@ -2174,6 +2222,7 @@ func TestParseCodexSessionWithCursorActiveForkGateNeverPersistsCheckpoint(
 		testjsonl.CodexForkedSessionMetaJSON(
 			forkID, parentID, "/tmp", "user", tsEarly,
 		),
+		testjsonl.CodexMsgJSON("user", "pre-turn goal", tsEarly),
 		testjsonl.CodexSessionMetaJSON(parentID, "/tmp", "user", tsEarly),
 		testjsonl.CodexTurnContextWithIDJSON(
 			"gpt-5.4", parentTurnID, tsEarly,
@@ -2374,6 +2423,10 @@ func TestParseCodexSessionFrom_ForkReplaySpansOffset(t *testing.T) {
 	// The initial sync sees only part of the replayed parent history.
 	initial := testjsonl.JoinJSONL(
 		testjsonl.CodexForkedSessionMetaJSON(forkID, parentID, "/tmp", "user", tsEarly),
+		testjsonl.CodexMsgJSON("assistant", "pre-turn answer", tsEarly),
+		testjsonl.CodexMsgJSON("user", "pre-turn goal", tsEarly),
+		testjsonl.CodexFunctionCallWithCallIDJSON("shell_command", "pre-call", `{"command":"check"}`, tsEarly),
+		testjsonl.CodexFunctionCallOutputJSON("pre-call", "pre-turn result", tsEarly),
 		testjsonl.CodexSessionMetaJSON(parentID, "/tmp", "user", tsEarly),
 		testjsonl.CodexTurnContextWithIDJSON("gpt-5.4", parentTurnID, tsEarly),
 		testjsonl.CodexMsgJSON("user", "replayed question", tsEarly),
@@ -2386,7 +2439,16 @@ func TestParseCodexSessionFrom_ForkReplaySpansOffset(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, sess)
 	assert.Equal(t, "codex:"+forkID, sess.ID)
-	require.Empty(t, msgs, "replayed prefix must not produce messages")
+	require.GreaterOrEqual(t, len(msgs), 2)
+	assert.Equal(t, "pre-turn answer", msgs[0].Content)
+	assert.Equal(t, "pre-turn goal", msgs[1].Content)
+	var calls []ParsedToolCall
+	for _, msg := range msgs {
+		calls = append(calls, msg.ToolCalls...)
+	}
+	require.Len(t, calls, 1)
+	require.Len(t, calls[0].ResultEvents, 1)
+	assert.Contains(t, calls[0].ResultEvents[0].Content, "pre-turn result")
 
 	info, err := os.Stat(path)
 	require.NoError(t, err)
@@ -2408,7 +2470,7 @@ func TestParseCodexSessionFrom_ForkReplaySpansOffset(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, f.Close())
 
-	newMsgs, _, _, err := provider.parseSessionFrom(t.Context(), path, offset, 0, false)
+	newMsgs, _, _, err := provider.parseSessionFrom(t.Context(), path, offset, len(msgs), false)
 	require.NoError(t, err)
 
 	// Only the genuine turn survives; the replayed assistant answer
@@ -2418,6 +2480,34 @@ func TestParseCodexSessionFrom_ForkReplaySpansOffset(t *testing.T) {
 	assert.Equal(t, "genuine answer", newMsgs[1].Content)
 	assert.Equal(t, "gpt-5.5", newMsgs[1].Model)
 	assert.Equal(t, 500, newMsgs[1].OutputTokens)
+	_, full, err := provider.parseSession(path, "local", false)
+	require.NoError(t, err)
+	// Byte-offset reads do not carry the full scan's source line and turn
+	// context positions. The published message bodies and usage still agree.
+	require.Len(t, full, len(msgs)+2)
+	assert.Equal(t, msgs, full[:len(msgs)])
+	assert.Equal(t, "genuine question", full[len(msgs)].Content)
+	assert.Equal(t, "genuine answer", full[len(msgs)+1].Content)
+	assert.Equal(t, 500, full[len(msgs)+1].OutputTokens)
+
+	info, err = os.Stat(path)
+	require.NoError(t, err)
+	offset = info.Size()
+	f, err = os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	require.NoError(t, err)
+	_, err = f.WriteString(testjsonl.JoinJSONL(testjsonl.CodexMsgJSON("assistant", "later answer", tsEarlyS5)))
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+	later, _, _, err := provider.parseSessionFrom(t.Context(), path, offset, len(full), false)
+	require.NoError(t, err)
+	_, fullAfter, err := provider.parseSession(path, "local", false)
+	require.NoError(t, err)
+	require.Len(t, later, 1)
+	assert.Equal(t, "later answer", later[0].Content)
+	assert.Equal(t, len(full), later[0].Ordinal)
+	require.Len(t, fullAfter, len(full)+1)
+	assert.Equal(t, full, fullAfter[:len(full)])
+	assert.Equal(t, "later answer", fullAfter[len(full)].Content)
 }
 
 func TestParseCodexSessionFrom_ForkReplayOpaqueTurnSpansOffset(t *testing.T) {

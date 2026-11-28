@@ -778,6 +778,12 @@ fixtures retain this field; missing identities remain source-local.
 
 ## Codex (`codex`)
 
+- **Fork pre-turn evidence (observed 2026-10-29):** Local fork rollouts can
+  contain response items before their first turn context. AgentsView retains
+  those responses and their tool evidence, including context duplicated in
+  the parent. Replayed usage remains excluded. Data version 193 reparses the
+  affected Codex-format sources without changing their identities.
+
 - **Reasoning, compaction, and usage repeats (checked 2026-11-11 at
   `87b7bdbf2efb9cb6fb15d821ef535061012c0138`):** The pinned
   [response schema](https://github.com/openai/codex/blob/87b7bdbf2efb9cb6fb15d821ef535061012c0138/codex-rs/protocol/src/models.rs)
@@ -1001,7 +1007,7 @@ fixtures retain this field; missing identities remain source-local.
   `TestCodexForkRetainsSummaryWithoutOutput` covers summary-only archived output
   and blocked length retention with the call present or absent.
   `TestCodexForkArchivedIdlessAfterChildBoundary` and
-  `TestCodexForkArchivedPreTurnReplayRecovery` cover saved replay boundaries
+  `TestCodexForkArchivedPreTurnEvidenceSurvivesParentRecovery` cover saved replay boundaries
   and the resulting transcript and preview.
   `TestCodexForkLegacyDuplicateUsageOwnership` seeds pre-provenance rows
   through the real parser, row preparation, and archive writer. Identical

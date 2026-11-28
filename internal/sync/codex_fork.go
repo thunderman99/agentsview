@@ -324,7 +324,7 @@ func (e *Engine) reconcileCodexFork(ctx context.Context, c ingest.Candidate, sta
 					if len(usage.TokenUsage) == 0 && !usage.HasContextTokens && !usage.HasOutputTokens {
 						current.provenance.PendingUsage = &db.CodexForkUsage{TokenUsage: previousUsage.TokenUsage, ContextTokens: previousUsage.ContextTokens, OutputTokens: previousUsage.OutputTokens, HasContextTokens: previousUsage.HasContextTokens, HasOutputTokens: previousUsage.HasOutputTokens}
 					}
-				} else if len(current.message.TokenUsage) == 0 && !current.message.HasContextTokens && !current.message.HasOutputTokens {
+				} else if current.provenance.Origin.InTurn && len(current.message.TokenUsage) == 0 && !current.message.HasContextTokens && !current.message.HasOutputTokens {
 					current.message.TokenUsage, current.message.ContextTokens, current.message.OutputTokens = previousUsage.TokenUsage, previousUsage.ContextTokens, previousUsage.OutputTokens
 					current.message.HasContextTokens, current.message.HasOutputTokens = previousUsage.HasContextTokens, previousUsage.HasOutputTokens
 					if len(previousUsage.TokenUsage) > 0 || previousUsage.HasContextTokens || previousUsage.HasOutputTokens {
@@ -426,13 +426,14 @@ func (e *Engine) reconcileCodexFork(ctx context.Context, c ingest.Candidate, sta
 		}
 		// Remove only records positively identified as inherited replay. Source
 		// truncation alone never erases archived child messages or tool results.
-		if _, known := classifyReplay(old.Origin, old.TurnContext); known {
-			if old.Provisional && (old.Origin.TurnID != "" || old.Origin.InTurn) && old.PendingUsage != nil {
+		if _, known := classifyReplay(old.Origin, old.TurnContext); known && old.Provisional {
+			// Retain pre-turn content without restoring withheld replay usage.
+			if old.Origin.InTurn && old.PendingUsage != nil {
 				usage := old.PendingUsage
 				m.TokenUsage, m.ContextTokens, m.OutputTokens = usage.TokenUsage, usage.ContextTokens, usage.OutputTokens
 				m.HasContextTokens, m.HasOutputTokens = usage.HasContextTokens, usage.HasOutputTokens
-				old.Provisional, old.PendingUsage = false, nil
 			}
+			old.Provisional, old.PendingUsage = false, nil
 		}
 		// A pre-provenance row missing from this source cannot prove whether
 		// its usage is child work or replay. Retain the figures without counting

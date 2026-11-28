@@ -81,6 +81,8 @@ var dataVersionScopes = map[int][]parser.AgentType{
 	190:                         {}, // Retained tool calls are indexed on open.
 	191:                         {}, // Native title reconciliation backfills Antigravity CLI titles without reparsing.
 	192:                         {parser.AgentCodex},
+	// The deployed local build used version 154 before upstream used it for VS Code.
+	193: {parser.AgentCodex, parser.AgentTraeX, parser.AgentAugureCode, parser.AgentVSCodeCopilot, parser.AgentPositron},
 }
 
 // firstScopedDataVersion is the oldest version that may be declared. Released

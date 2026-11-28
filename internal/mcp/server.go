@@ -18,6 +18,7 @@ import (
 	"go.kenn.io/agentsview/internal/apiclient"
 	"go.kenn.io/agentsview/internal/mcpdiscovery"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"go.kenn.io/agentsview/internal/service"
@@ -32,6 +33,7 @@ const (
 	ToolListSessions         = "list_sessions"
 	ToolGetSessionOverview   = "get_session_overview"
 	ToolGetMessages          = "get_messages"
+	ToolGetToolEvidence      = "get_tool_evidence"
 	ToolSearchContent        = "search_content"
 	ToolGetMemoryStatus      = "get_memory_status"
 	ToolGetUsageSummary      = "get_usage_summary"
@@ -236,7 +238,8 @@ func newServer(opts ServeOptions) *mcp.Server {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name: ToolGetMessages,
-		Description: "Read a slice of one session's transcript. Choose linear pagination (from/direction/" +
+		Description: "For search evidence pass session_id, ordinal as around, and transcript_revision as expected_revision. " +
+			"Continue with session_id and body_cursor before advancing next_from. Choose linear pagination (from/direction/" +
 			"limit) or a symmetric window centered on an ordinal (around, with before/after sizing each " +
 			"side, default 5; mutually exclusive with from/direction). Defaults return only user and " +
 			"assistant messages, each truncated to 2000 characters; truncated messages are flagged so you " +
@@ -248,15 +251,29 @@ func newServer(opts ServeOptions) *mcp.Server {
 	}, t.getMessages)
 
 	mcp.AddTool(s, &mcp.Tool{
+		Name: ToolGetToolEvidence,
+		Description: "List tool calls at a message ordinal or read one call input or result in bounded chunks. " +
+			"Pass session_id, ordinal and transcript_revision as expected_revision from search_content.",
+		Annotations: readOnly,
+	}, t.toolEvidence)
+
+	mcp.AddTool(s, &mcp.Tool{
 		Name: ToolGetMemoryStatus,
 		Description: "Report whether conversation memory is ready. Includes archive backend, lexical " +
 			"and semantic search capability, vector generation coverage, and source telemetry availability.",
 		Annotations: readOnly,
 	}, t.getMemoryStatus)
 
+	searchSchema, err := jsonschema.For[searchContentIn](nil)
+	if err != nil {
+		panic(fmt.Errorf("search_content input schema: %w", err))
+	}
+	searchSchema.Properties["mode"].Enum = []any{"", "substring", "regex", "fts", "terms", "semantic", "hybrid"}
 	mcp.AddTool(s, &mcp.Tool{
-		Name: ToolSearchContent,
+		Name:        ToolSearchContent,
+		InputSchema: searchSchema,
 		Description: "Search raw session text, including thinking, tool inputs, and results. " +
+			"For example, set pattern to earlier billing decisions and mode to hybrid. For tool matches use get_tool_evidence. " +
 			"Prefer mode hybrid (semantic similarity plus keywords) for finding " +
 			"prior work and answering contextual questions, especially when the exact wording is unknown. " +
 			"Hybrid returns keyword matches with effective_mode hybrid_keyword and a note when search by meaning is unavailable. " +
