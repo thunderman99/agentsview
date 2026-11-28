@@ -268,7 +268,11 @@ func newServer(opts ServeOptions) *mcp.Server {
 	if err != nil {
 		panic(fmt.Errorf("search_content input schema: %w", err))
 	}
-	searchSchema.Properties["mode"].Enum = []any{"", "substring", "regex", "fts", "terms", "semantic", "hybrid"}
+	modeSchema := searchSchema.Properties["mode"]
+	if modeSchema == nil {
+		panic("search_content input schema is missing mode")
+	}
+	modeSchema.Enum = []any{"", "substring", "regex", "fts", "terms", "semantic", "hybrid"}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        ToolSearchContent,
 		InputSchema: searchSchema,

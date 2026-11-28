@@ -170,7 +170,10 @@ func encodeEvidenceCursor(c evidenceCursor) string {
 	if c.Source == "" || c.Revision == "" {
 		return ""
 	}
-	raw, _ := json.Marshal(c)
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return ""
+	}
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
